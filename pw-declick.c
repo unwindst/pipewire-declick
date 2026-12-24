@@ -997,6 +997,7 @@ struct device {
 	int stereo, by_format;          /* according to the properties and to the format: 1, 0, or -1 if they do not say */
 	int coded;                      /* accepts AC3 and the like: such sound needs the output for itself */
 	int asked, seq;                 /* the formats were requested; until the answer to seq they are not complete */
+	uint32_t last;                  /* number of the last format received, UINT32_MAX when a new list is to come */
 	int fails, resting;             /* errors in a row; no filter for a while after an error */
 	int64_t due;                    /* until when, ns */
 	char target[512];
@@ -1025,32 +1026,43 @@ static void decide(struct device *d)
 static void on_device_info(void *data, const struct pw_node_info *info)
 {
 	struct device *d = data;
-	uint32_t want = SPA_PARAM_EnumFormat;
+	uint32_t want[] = { SPA_PARAM_EnumFormat, SPA_PARAM_EnumPortConfig };
 	if (!(info->change_mask & PW_NODE_CHANGE_MASK_PROPS) || !info->props) return;
 	d->stereo = is_stereo(info->props);
 	if (!d->asked && (d->stereo < 0 || strstr(d->target, "hdmi") || strstr(d->target, "iec958"))) {
 		d->asked = 1;
-		pw_node_subscribe_params((struct pw_node *)d->proxy, &want, 1);
+		pw_node_subscribe_params((struct pw_node *)d->proxy, want, 2);
 		d->seq = pw_core_sync(the_core, PW_ID_CORE, 0);
 	}
 	decide(d);
 }
 /* The formats of an output, one call for each. They tell two things the properties may not: the number of channels
- * (a Bluetooth headset) and whether encoded sound was enabled for this output (HDMI, S/PDIF). */
+ * (a Bluetooth headset) and whether encoded sound was enabled for this output (HDMI, S/PDIF).
+ * PipeWire 1.7 gives them inside EnumPortConfig, older versions as EnumFormat. */
+#define INTERNAL_FORMAT 7       /* SPA_PARAM_PORT_CONFIG_internalFormat, by number: the headers of 1.6 do not have it */
 static void on_device_param(void *data, int seq, uint32_t id, uint32_t index, uint32_t next, const struct spa_pod *param)
 {
 	struct device *d = data;
 	struct spa_audio_info_raw a = { 0 };
 	const struct spa_pod_prop *p;
 	uint32_t type, sub, i, n, how, *v;
-	if (id != SPA_PARAM_EnumFormat || !param || spa_format_parse(param, &type, &sub) < 0 || type != SPA_MEDIA_TYPE_audio) return;
-	if (index == 0) d->coded = 0;
+	int first;
+	if (!param || (id != SPA_PARAM_EnumFormat && id != SPA_PARAM_EnumPortConfig)) return;
+	if (id == SPA_PARAM_EnumPortConfig) {
+		if (!(p = spa_pod_find_prop(param, NULL, INTERNAL_FORMAT))) return;     /* 1.6: no format in it */
+		param = &p->value;
+	}
+	if (spa_format_parse(param, &type, &sub) < 0 || type != SPA_MEDIA_TYPE_audio) return;
+	/* a new list; 1.7 does not always count from 0 */
+	first = index <= d->last;
+	d->last = index;
+	if (first) d->coded = 0;
 	if (sub == SPA_MEDIA_SUBTYPE_iec958 && (p = spa_pod_find_prop(param, NULL, SPA_FORMAT_AUDIO_iec958Codec))) {
 		struct spa_pod *val = spa_pod_get_values(&p->value, &n, &how);
 		v = SPA_POD_BODY(val);
 		if (val->type == SPA_TYPE_Id) for (i = 0; i < n; i++) d->coded |= v[i] != SPA_AUDIO_IEC958_CODEC_PCM;
 	}
-	if (sub == SPA_MEDIA_SUBTYPE_raw && index == 0 && spa_format_audio_raw_parse(param, &a) >= 0)
+	if (sub == SPA_MEDIA_SUBTYPE_raw && first && spa_format_audio_raw_parse(param, &a) >= 0)
 		/* no channels listed: the output accepts any, give it stereo */
 		d->by_format = a.channels == 0 || (a.channels == CH && (SPA_FLAG_IS_SET(a.flags, SPA_AUDIO_FLAG_UNPOSITIONED) ||
 			(a.position[0] == SPA_AUDIO_CHANNEL_FL && a.position[1] == SPA_AUDIO_CHANNEL_FR)));
@@ -1059,7 +1071,7 @@ static void on_device_param(void *data, int seq, uint32_t id, uint32_t index, ui
 static void on_core_done(void *data, uint32_t id, int seq)
 {
 	struct device *d;
-	if (id == PW_ID_CORE) spa_list_for_each(d, &devices, link) if (d->seq && d->seq == seq) { d->seq = 0; decide(d); }
+	if (id == PW_ID_CORE) spa_list_for_each(d, &devices, link) if (d->seq && d->seq == seq) { d->seq = 0; d->last = UINT32_MAX; decide(d); }
 }
 /* A stream error concerns one output: usually another program holds it for itself. Its sound goes past the filter then.
  * Try again later, less and less often. */
@@ -1123,6 +1135,7 @@ static void on_global(void *data, uint32_t id, uint32_t perm, const char *type, 
 	d = pw_proxy_get_user_data(proxy);
 	d->proxy = proxy;
 	d->stereo = d->by_format = -1;
+	d->last = UINT32_MAX;
 	d->id = id;
 	snprintf(d->target, sizeof(d->target), "%s", n);
 	spa_list_append(&devices, &d->link);

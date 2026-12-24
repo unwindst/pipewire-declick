@@ -36,7 +36,7 @@ There is no added delay: the tail is appended after the break instead of looking
 | The filter's own volume | `state.restore-props = false`, otherwise WirePlumber applies the program volume twice |
 | One output fails | Only its filter is removed; retries after 5, 30, 120 s, then every 10 minutes. Usually a program has taken the output for itself |
 | AC3, DTS | No filter if a codec other than PCM is enabled for the output: such sound needs the whole output. DSD is not recognised: with the filter such a DAC plays only PCM |
-| `declick.lua` | Puts `declick_easyeffects` in front of `easyeffects_sink`, and moves recording from an output back to that output. If the rule does not load, playback still works |
+| `declick.lua` | Puts `declick_easyeffects` in front of `easyeffects_sink`, and moves recording from an output back to that output. One hook for WirePlumber 0.5, one for the version after it. If the rule does not load, playback still works |
 
 **Hangs.** `pw-declick-run` follows the log of `pipewire-pulse` and on `timeout on stream` turns the filter off until the next login. The filter itself reports to systemd every 3 s (`WatchdogSec`) and goes quiet if the audio thread is stuck in one call; then the service is restarted.
 
@@ -119,10 +119,11 @@ Not released yet. `master` of December 2026 (1.7.0) has its own smoothing:
 
 Program volume still changes in one step there.
 
-What the bench showed with 1.0 on PipeWire 1.7.0 and WirePlumber 0.5.80, both from `master`:
+What the bench showed with 1.1 on PipeWire 1.7.0 (3181412) and WirePlumber 0.5.80 (f090260), both from `master`:
 - Playback works: pauses, starts and volume changes are clean, the two fades do not disturb each other, no crashes.
-- WirePlumber 0.5.80 has new script libraries, and `declick.lua` does not load. The filter still gets in front of EasyEffects by itself, but **recording from an output takes the sound from the filter**: silence with EasyEffects.
-- Nodes no longer list `EnumFormat`, which the filter reads. By the code, two things stop working: turning itself off for AC3/DTS, and recognising stereo on outputs that do not state their channels (no filter there).
+- WirePlumber 0.5.80 [links streams instead of session items](https://gitlab.freedesktop.org/pipewire/wireplumber/-/commit/51d555ef) and has no `linking-utils`. `declick.lua` has a hook for each version and picks one by `StreamLinkManager`, which only the new version has. The 0.5 branch (0.5.22 and so on) keeps the old scripts.
+- The new WirePlumber itself leaves a `node.dont-reconnect` stream on its old link, so the new hook has no check for it.
+- Nodes no longer list `EnumFormat`. The formats are inside `EnumPortConfig`, as `internalFormat`; the filter reads both. For an output made by another program the numbers of the formats do not start from 0 there.
 - PipeWire 1.7.0 with WirePlumber 0.5.19 did not play at all on the bench, with or without the filter: they have to be updated together.
 
-When 1.7 is out: adapt the rule and read `EnumPortConfig`, then compare by ear with the filter stopped. It may be needed only for volume changes and programs that send zeros.
+When 1.7 is out: run `isolated.sh` on it again, `internalFormat` and the script functions may still change. Then compare by ear with the filter stopped. It may be needed only for volume changes and programs that send zeros.

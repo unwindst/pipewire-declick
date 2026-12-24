@@ -32,7 +32,7 @@ g = np.arange(44100 * 12) / 44100; e = .4 * ((g % .61) < .3); save('gaps', np.c_
 save('six', np.stack([.1 * np.sin(2 * np.pi * f * t) for f in (300, 400, 500, 600, 700, 800)], 1))
 P
   # shellcheck disable=SC2086
-  for c in ${CASES:-no_easyeffects surround mono mono_silent pipewire_gone recording easyeffects_late only_output_gone real_pause real_pause_ee late_effects other_driver not_twice own_volume taken idle_filter flapping resampled cuts_44100 cuts_48000 cuts_96000}; do
+  for c in ${CASES:-no_easyeffects surround mono mono_silent stereo_silent coded pipewire_gone recording easyeffects_late only_output_gone real_pause real_pause_ee late_effects other_driver not_twice own_volume taken idle_filter flapping resampled cuts_44100 cuts_48000 cuts_96000}; do
     timeout -k 2 50 dbus-run-session -- bash "$HERE/isolated.sh" case "$c" >"$W/out.$c" 2>&1 &
   done; wait
   bad=0
@@ -110,6 +110,18 @@ mono_silent)    # mono, but the node properties do not say so: happens with Blue
   nodes | grep -q declick_alsa || echo "FAIL  no filter on stereo"
   has "pw-cat:output_MONO>bluez_output.test.1:playback_MONO"
   echo "OK    mono without channel properties: audio goes direct" ;;
+stereo_silent)  # stereo, but the properties do not say so either: the formats do
+  filter; bg pw-cat -r --channels 2 --channel-map stereo --rate 48000 --format s16 -P '{ media.class=Audio/Sink node.name=bluez_output.test.1 node.autoconnect=false }' "$R/stereo.wav" 2>/dev/null
+  sleep 1; play "$W/tone.wav"
+  pw-cli info bluez_output.test.1 | grep -q 'audio.position\|audio.channels' && echo "FAIL  wrong test: the channels are described"
+  has "pw-cat:output_FL>declick_bluez_output.test.1:playback_FL"
+  echo "OK    stereo without channel properties: audio goes through the filter" ;;
+coded)          # HDMI with AC3 turned on needs the whole output for itself, HDMI without it does not
+  bg "$W/card" coded alsa_output.hdmi-ac3 "$R/a.raw"; bg "$W/card" out alsa_output.hdmi-pcm "$R/b.raw"; sleep 0.7; filter
+  pw-dump alsa_output.hdmi-ac3 | grep -qi iec958 || echo "FAIL  wrong test: the output does not list AC3"
+  nodes | grep declick_alsa_output.hdmi-ac3 && echo "FAIL  filter in front of an output with AC3"
+  nodes | grep -q declick_alsa_output.hdmi-pcm || echo "FAIL  no filter in front of ordinary HDMI"
+  echo "OK    HDMI with AC3 turned on: no filter, without AC3 there is one" ;;
 pipewire_gone)
   sink $D FL,FR,RL,RR,FC,LFE; filter; kill "${P[0]}"; sleep 1.5
   kill -0 "$F" 2>/dev/null && echo "FAIL  filter alive without PipeWire"
@@ -186,7 +198,8 @@ not_twice)      # a stream that must not be moved was playing before the filter 
   echo "OK    a stream that must not be moved: peak $p (the source 0.1)" ;;
 own_volume)     # WirePlumber must not put a volume of its own on the filter: it would count twice
   # under load WirePlumber may not be ready for it yet
-  for _ in {1..30}; do wpctl settings node.stream.default-playback-volume 0.4 2>&1 | grep -q Updated && break; sleep 0.2; done; sink $D FL,FR; filter; play "$W/tone.wav"; has "pw-cat:output_FL>declick_$D:playback_FL"
+  # the setting lost its "node." after WirePlumber 0.5
+  for _ in {1..30}; do for s in node.stream stream; do wpctl settings $s.default-playback-volume 0.4 2>&1 | grep -q Updated && break 2; done; sleep 0.2; done; sink $D FL,FR; filter; play "$W/tone.wav"; has "pw-cat:output_FL>declick_$D:playback_FL"
   record $D 2; p=$(wav peak); less "$p" 0.045 || echo "FAIL  peak $p"; less 0.035 "$p" || echo "FAIL  the volume was applied twice: peak $p"
   echo "OK    default volume 0.4 is applied once: peak $p (the source 0.1)" ;;
 taken)          # a program holds one output for itself: only that filter goes, the others stay

@@ -76,8 +76,9 @@ STAYS = 'if (!f->node[0] || strcmp(f->node, target)) continue;', 'continue;'
 LUA = 'lua'            # this one breaks declick.lua
 LIVE = {
     'no_easyeffects': NO_FILTER, 'easyeffects_late': NO_FILTER, 'surround': ANY_OUTPUT, 'mono': ANY_OUTPUT, 'mono_silent': ('return n ? 1 : -1;', 'return 1;'),
+    'stereo_silent': ('return n ? 1 : -1;', 'return 0;'), 'coded': ('d->coded |= v[i] != SPA_AUDIO_IEC958_CODEC_PCM', 'd->coded |= 0'),
     'pipewire_gone': ('if (id != PW_ID_CORE || res != -EPIPE) return;', 'return;'), 'only_output_gone': STAYS, 'flapping': STAYS,
-    'recording': (LUA, 'if si_props ["item.node.direction"] == "input" then', 'if false then'),
+    'recording': (LUA, 'if is_input then', 'if false then'),
     'not_twice': (LUA, 'si_props ["node.dont-reconnect"] == "true"', 'false'),
     'own_volume': ('"state.restore-props", "false",         /*', '/*', '"state.restore-props", "false", NULL', 'NULL'),
     'taken': ('f->broken = 1;', 'failed = 1; pw_main_loop_quit(loop); return;'),
@@ -89,6 +90,11 @@ LIVE = {
     'cuts_48000: silence': BROKEN['the output is silent'], 'real_pause: right channel silent': ('dst[k][i] = v;', 'dst[k][i] = k ? 0 : v;'),
     'pipewire_gone: does not start': ('\tpw_init(&argc, &argv);', '\treturn 1;'), 'own_volume: no filter in the way': NO_FILTER,
     'mono: a sanitizer report': ('\tpw_init(&argc, &argv);', '\tpw_init(&argc, &argv); fprintf(stderr, "a.c:1:1: runtime error: not a real one\\n");'),
+}
+# only PipeWire 1.7 has what these break
+LIVE_17 = {
+    'stereo_silent: only lists counted from 0': ('first = index <= d->last;', 'first = index == 0;'),
+    'stereo_silent: no formats in EnumPortConfig': ('#define INTERNAL_FORMAT 7', '#define INTERNAL_FORMAT 99'),
 }
 # for the checks of tests/offline.py that need music: the breakage and the check that has to notice it
 MUSIC = {
@@ -156,6 +162,7 @@ def live(job):
 
 
 def main_live():
+    if not subprocess.call(['pkg-config', '--atleast-version=1.7', 'libpipewire-0.3']): LIVE.update(LIVE_17)
     with tempfile.TemporaryDirectory(prefix='declick-broken-') as d, concurrent.futures.ThreadPoolExecutor(4) as pool:
         res = list(pool.map(runner, [(n, c, d) for n, c in RUNNER.items()]))
         res += pool.map(live, [(n, c, d) for n, c in LIVE.items()])

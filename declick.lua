@@ -3,9 +3,70 @@
 -- smart filters in front of it. If pw-declick is not running, this rule changes nothing.
 -- Recording from an output (OBS and the like) is moved from the filter back to the output itself:
 -- EasyEffects plays to the device past the filter, so the filter would only give silence.
+-- WirePlumber 0.5 and the next version (0.5.80 and newer) have different functions for this, hence two hooks.
+
+log = Log.open_topic ("s-linking")
+
+-- The name of the output that the stream should get instead of its target, nil to leave it as it is
+local function find_wanted (is_input, name, target_name)
+  if is_input then
+    if target_name:sub (1, 8) ~= "declick_" then
+      return nil
+    end
+    local wanted = target_name:sub (9)
+    return wanted == "easyeffects" and "easyeffects_sink" or wanted
+  end
+  if target_name ~= "easyeffects_sink" or
+      name:sub (1, 8) == "declick_" or name:sub (1, 3) == "ee_" then
+    return nil
+  end
+  return "declick_easyeffects"
+end
+
+if StreamLinkManager ~= nil then        -- the next version
+
+stream_utils = require ("stream-utils")
+
+SimpleEventHook {
+  name = "linking/declick-before-easyeffects",
+  after = "linking/get-filter-from-target",
+  before = "linking/prepare-stream-link",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "select-target" },
+    },
+  },
+  -- A stream that must not be moved needs no check here: this version keeps its old link by itself
+  execute = function (event)
+    local stream = event:get_subject ()
+    local target = event:get_data ("target")
+    if target == nil then
+      return
+    end
+
+    local target_name = target:get_property ("node.name") or ""
+    local wanted = find_wanted (stream:get_direction () == Direction.INPUT,
+        stream:get_property ("node.name") or "", target_name)
+    if wanted == nil then
+      return
+    end
+
+    local stream_om = event:get_source ():call ("get-object-manager", "stream")
+    for filter in stream_om:iterate { type = "Stream" } do
+      if filter:get_property ("node.name") == wanted and
+          stream_utils.can_link (stream, filter, stream_om) and
+          stream:is_compatible (filter) then
+        log:info (stream, "... pw-declick: " .. target_name .. " -> " .. wanted)
+        event:set_data ("target", filter)
+        return
+      end
+    end
+  end
+}:register ()
+
+else    -- WirePlumber 0.5
 
 lutils = require ("linking-utils")
-log = Log.open_topic ("s-linking")
 
 SimpleEventHook {
   name = "linking/declick-before-easyeffects",
@@ -38,22 +99,10 @@ SimpleEventHook {
     end
 
     local target_name = target.properties ["node.name"] or ""
-    local wanted
-    if si_props ["item.node.direction"] == "input" then
-      if target_name:sub (1, 8) ~= "declick_" then
-        return
-      end
-      wanted = target_name:sub (9)
-      if wanted == "easyeffects" then
-        wanted = "easyeffects_sink"
-      end
-    else
-      local name = si_props ["node.name"] or ""
-      if target_name ~= "easyeffects_sink" or
-          name:sub (1, 8) == "declick_" or name:sub (1, 3) == "ee_" then
-        return
-      end
-      wanted = "declick_easyeffects"
+    local wanted = find_wanted (si_props ["item.node.direction"] == "input",
+        si_props ["node.name"] or "", target_name)
+    if wanted == nil then
+      return
     end
 
     local filter = om:lookup {
@@ -73,3 +122,5 @@ SimpleEventHook {
     event:set_data ("target", filter)
   end
 }:register ()
+
+end

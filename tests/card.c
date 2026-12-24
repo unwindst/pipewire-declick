@@ -2,6 +2,7 @@
  *   card play <file.raw> <on, ms> <off, ms>   a player that really pauses: PipeWire then stops the chain behind it
  *   card out <node name> <file.raw>           an output that drives the graph like a sound card and writes what it gets.
  *                                             It stops when PipeWire stops it, 0.1 s of silence marks that place.
+ *   card coded <node name> <file.raw>         the same, but the output also accepts AC3
  * Files: 48000 Hz, stereo, 32-bit float. */
 #include <signal.h>
 #include <stdio.h>
@@ -65,9 +66,9 @@ int main(int argc, char **argv)
 {
 	uint8_t buf[1024];
 	struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buf, sizeof(buf));
-	const struct spa_pod *p[1] = { spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &SPA_AUDIO_INFO_RAW_INIT(.format = SPA_AUDIO_FORMAT_F32,
+	const struct spa_pod *p[2] = { spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &SPA_AUDIO_INFO_RAW_INIT(.format = SPA_AUDIO_FORMAT_F32,
 		.rate = 48000, .channels = 2, .position = { SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR })) };
-	int out = argc == 4 && !strcmp(argv[1], "out");
+	int coded = argc == 4 && !strcmp(argv[1], "coded"), out = coded || (argc == 4 && !strcmp(argv[1], "out"));
 	struct pw_properties *pr;
 
 	if (!out && argc != 5) return 2;
@@ -84,11 +85,15 @@ int main(int argc, char **argv)
 		on_ms = atoi(argv[3]); off_ms = atoi(argv[4]);
 		pr = pw_properties_new("media.type", "Audio", "media.category", "Playback", "node.name", "player", NULL);
 	}
+	if (coded) p[1] = spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
+		SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_audio), SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_iec958),
+		SPA_FORMAT_AUDIO_iec958Codec, SPA_POD_CHOICE_ENUM_Id(3, SPA_AUDIO_IEC958_CODEC_PCM, SPA_AUDIO_IEC958_CODEC_PCM, SPA_AUDIO_IEC958_CODEC_AC3),
+		SPA_FORMAT_AUDIO_rate, SPA_POD_Int(48000));
 	timer = pw_loop_add_timer(pw_main_loop_get_loop(loop), out ? out_tick : play_toggle, NULL);
 	stream = pw_stream_new_simple(pw_main_loop_get_loop(loop), "card", pr, out ? &out_ev : &play_ev, NULL);
 	if (!out) set_timer(1500000000LL, 0);
 	if (pw_stream_connect(stream, out ? PW_DIRECTION_INPUT : PW_DIRECTION_OUTPUT, PW_ID_ANY, PW_STREAM_FLAG_MAP_BUFFERS |
-		(out ? PW_STREAM_FLAG_DRIVER : PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_RT_PROCESS), p, 1) < 0) return 1;
+		(out ? PW_STREAM_FLAG_DRIVER : PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_RT_PROCESS), p, 1 + coded) < 0) return 1;
 	pw_main_loop_run(loop);
 	fclose(file);
 	return 0;

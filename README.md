@@ -89,7 +89,7 @@ A pause cuts the sound wave in the middle, and that jump is the click. The filte
 
 Most likely, in version 1.7, which is not out yet. Its development version already fades the sound on pause and on some seeks, but volume changes still click there. When 1.7 comes out, stop the filter and listen: you may not need it any more.
 
-This filter is not ready for 1.7 yet: with EasyEffects, recording from an output (for example in OBS) may be silent there.
+Since 1.1 this filter also works with the development versions of PipeWire 1.7 and the WirePlumber that comes after 0.5. They are not released yet, so something may still change.
 
 PipeWire 1.6 only has the `zeroramp` filter for filter-chain. Better avoid it: it can crash PipeWire, probably because of a use-after-free.
 
