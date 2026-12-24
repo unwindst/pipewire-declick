@@ -1,6 +1,6 @@
 # Build and install: makepkg -si
 pkgname=pipewire-declick
-pkgver=1.0
+pkgver=1.0.1rc1
 pkgrel=1
 pkgdesc="Removes PipeWire clicks on pause, seek and volume change"
 arch=('x86_64' 'aarch64')
@@ -11,7 +11,7 @@ optdepends=('libnotify: notification when the filter turns itself off')
 options=('!debug')
 install=pipewire-declick.install
 source=('Makefile' 'pw-declick.c' 'pw-declick-run' 'pw-declick.service' 'declick.lua' '90-pw-declick.conf' 'LICENSE')
-sha256sums=('6b8a14265446f7bf32f283f1d088ffbc6c6552bcbcda81c59ab086efd63a4bbb'
+sha256sums=('66cbdea55fbb571cdafe57d7cc15ee71cea5ad232020596db95314f2c65cb077'
             '2b3f2c99147eae61891a5a6bb6ce0500b900103a4b72f5cad37384921df81bb0'
             '9c8b191fae560f413d28d37659297bbf920cbcdc5092288b9911cf98e7025cc8'
             '0a4e9e319035b601e94248cc098e7646bd7a0236de84803218f18c32eec47b95'

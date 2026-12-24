@@ -3,11 +3,14 @@
 CFLAGS ?= -O2
 DESTDIR ?=
 PW := $(shell pkg-config --cflags --libs libpipewire-0.3)
+# These go last. PipeWire adds -fno-strict-overflow, which makes the loops slower. Without -ffp-contract=off
+# the sound differs slightly between processors.
+FAST := -O3 -fstrict-overflow -ffp-contract=off
 WP := /usr/share/wireplumber
 UNITS := /usr/lib/systemd/user
 
 pw-declick: pw-declick.c
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(PW) -lm
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(PW) $(FAST) -lm
 
 install: pw-declick
 	install -Dm755 pw-declick $(DESTDIR)/usr/bin/pw-declick

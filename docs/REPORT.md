@@ -81,6 +81,7 @@ Processing:
 - **Check the edges of frequent short gaps** before treating them as pulses, or a stuttering program clicks at every gap.
 - **No quick pre-check (`suspicious`) for blocks from 128.** It saves processor time, but slider steps stay audible.
 - **The sharpness threshold in `collapse` is at least 1.5, except after a longer quiet, where 0.5 is enough.** At 1.0 a hoarse voice counts as a break.
+- **Keep `-ffp-contract=off` in the `Makefile`.** Without it the sound depends on the processor the program is built for.
 - **`FADE` must be divisible by every fade length.** Otherwise the volume moves in small stairs and whistles at 9.6 kHz.
 
 Tests:
