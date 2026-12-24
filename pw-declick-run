@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Runs the filter and watches for stuck audio streams. If one gets stuck, turns the filter off until the next login.
+trap 'kill $(jobs -p) 2>/dev/null; wait; exit 0' TERM INT
+STUCK=0; trap 'STUCK=1' USR1
+/usr/bin/pw-declick & F=$!
+( trap 'kill $J 2>/dev/null; exit' TERM
+  while :; do     # journalctl may die: start it again
+    journalctl --user -u pipewire-pulse -f -n 0 -o cat --no-pager 2>/dev/null & J=$!; wait $J
+    sleep 2 & J=$!; wait $J
+  done ) > >(grep -m1 "timeout on stream" >/dev/null && kill -USR1 $$) & W=$!
+while kill -0 "$F" 2>/dev/null; do
+  wait "$F"; R=$?
+  if [ "$STUCK" = 1 ]; then
+    kill "$F" "$W" 2>/dev/null
+    for _ in {1..20}; do kill -0 "$F" 2>/dev/null || break; sleep 0.1; done
+    kill -0 "$F" 2>/dev/null && kill -9 "$F"        # hung, does not respond
+    wait "$F"
+    echo "Stuck audio detected, the filter has been turned off."
+    command -v notify-send >/dev/null && timeout 3 notify-send "Click filter turned off" "Stuck audio was detected."
+    exit 0
+  fi
+done
+kill "$W" 2>/dev/null
+exit "$R"

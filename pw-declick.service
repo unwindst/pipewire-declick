@@ -1,0 +1,20 @@
+[Unit]
+Description=Filter against clicks on pause and volume change
+After=pipewire.service wireplumber.service pipewire-pulse.service
+PartOf=pipewire.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+ConditionUser=!root
+
+[Service]
+ExecStart=/usr/lib/pw-declick/pw-declick-run
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+# the filter reports that it is alive; if it hangs, it is restarted
+WatchdogSec=15
+WatchdogSignal=SIGTERM
+NotifyAccess=all
+
+[Install]
+WantedBy=pipewire.service

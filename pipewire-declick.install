@@ -1,0 +1,26 @@
+_users() { loginctl list-users --no-legend 2>/dev/null | awk '$1 >= 1000 { print $2 }'; }
+
+_wp=/usr/share/wireplumber
+_rule() { cat $_wp/scripts/linking/declick.lua $_wp/wireplumber.conf.d/90-pw-declick.conf | sha256sum; }
+_old=/run/pw-declick.rule
+
+post_install() {
+  echo ":: The filter will start by itself at login. To start it now:"
+  echo "     systemctl --user daemon-reload && systemctl --user restart wireplumber pw-declick"
+}
+pre_upgrade() { _rule >"$_old" 2>/dev/null || true; }
+post_upgrade() {      # runs in plain sh
+  # WirePlumber has to read its rule again only if the rule has changed
+  local wp="wireplumber "
+  [ "$(cat "$_old" 2>/dev/null)" = "$(_rule)" ] && wp=
+  rm -f "$_old"
+  echo ":: To switch to the new version:"
+  echo "     systemctl --user daemon-reload && systemctl --user restart ${wp}pw-declick"
+}
+pre_remove() {
+  # stop the running filter for logged-in users
+  local u
+  for u in $(_users); do
+    timeout 10 systemctl --user --machine="$u@.host" stop pw-declick.service >/dev/null 2>&1 || true
+  done
+}
